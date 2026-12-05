@@ -1,0 +1,168 @@
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from githubkit_schemas.latest.models import Release
+
+from src.cli.main import main
+from src.infra.github import event_from_file
+from src.models.release import PublishedRelease
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+_RELEASE = _FIXTURES / "release.json"
+
+
+def test_release_writes_prepared_message_and_receipt(
+    cli_environment: None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    output = tmp_path / "message.json"
+    github_output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "release")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(_RELEASE))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "Example/papilio-tasks")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(github_output))
+    monkeypatch.setattr(
+        sys, "argv", ["papilio-relay", "prepare", "--output", str(output)]
+    )
+
+    main()
+
+    preview = json.loads(output.read_text())
+    assert preview["chat_id"] == "@example_channel"
+    assert "Papilio Tasks v4.2.0" in preview["text"]
+    assert "Add reusable queue settings." in preview["text"]
+    assert "@example-contributor" in preview["text"]
+    assert {entity["type"] for entity in preview["entities"]} >= {"bold"}
+    buttons = preview["reply_markup"]["inline_keyboard"]
+    assert buttons[0][0]["url"].endswith("/releases/tag/v4.2.0")
+    assert buttons[0][0]["style"] == "primary"
+    assert buttons[1][0]["url"] == "https://pypi.org/project/papilio-tasks/"
+    event = json.loads(_RELEASE.read_text())
+    repo_id, release_id = event["repository"]["id"], event["release"]["id"]
+    assert (
+        github_output.read_text()
+        == f"receipt-key=papilio-relay-v1-release-{repo_id}-{release_id}\n"
+    )
+
+
+def test_release_by_tag_can_preview_without_a_release_event(
+    cli_environment: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    event = event_from_file("release", _RELEASE)
+    assert isinstance(event, PublishedRelease)
+    monkeypatch.setenv("GITHUB_REPOSITORY", event.repository)
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token")
+    monkeypatch.setattr(
+        sys, "argv", ["papilio-relay", "prepare", "--release-tag", "v4.2.0"]
+    )
+
+    payload = json.loads(_RELEASE.read_text())["release"]
+    del payload["body"]
+    release = Release.model_validate(payload)
+
+    with patch("src.infra.github.GitHub") as github:
+        repos = github.return_value.__enter__.return_value.rest.repos
+        repo = repos.get.return_value.parsed_data
+        repo.private = False
+        repo.full_name = event.repository
+        repo.id = event.repository_id
+        repos.get_release_by_tag.return_value.parsed_data = release
+
+        main()
+
+        repos.get_release_by_tag.assert_called_once_with(
+            "Example", "papilio-tasks", "v4.2.0"
+        )
+
+    assert "Papilio Tasks v4.2.0" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("private", "repository"),
+    [(True, "Example/papilio-tasks"), (False, "Other/papilio-tasks")],
+)
+def test_release_requires_a_configured_public_repository(
+    cli_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    private: bool,
+    repository: str,
+) -> None:
+    payload = json.loads(_RELEASE.read_text())
+    payload["repository"].update(private=private, full_name=repository)
+    event = tmp_path / "release.json"
+    event.write_text(json.dumps(payload))
+    output = tmp_path / "message.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "papilio-relay",
+            "prepare",
+            "--event",
+            "release",
+            "--event-file",
+            str(event),
+            "--output",
+            str(output),
+        ],
+    )
+
+    if private:
+        main()
+    else:
+        with pytest.raises(SystemExit) as error:
+            main()
+        assert error.value.code == 2
+        assert "not configured in PAPILIO_PROJECTS" in capsys.readouterr().err
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("owner", [None, "42"])
+def test_opened_pull_request_is_only_prepared_for_the_owner(
+    cli_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    owner: str | None,
+) -> None:
+    path = _FIXTURES / "pull_request.json"
+    output = tmp_path / "message.json"
+    github_output = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(github_output))
+    if owner is not None:
+        monkeypatch.setenv("TELEGRAM_OWNER_CHAT_ID", owner)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "papilio-relay",
+            "prepare",
+            "--event",
+            "pull_request_target",
+            "--event-file",
+            str(path),
+            "--output",
+            str(output),
+        ],
+    )
+
+    main()
+
+    if owner is None:
+        assert not output.exists()
+        assert not github_output.exists()
+    else:
+        message = json.loads(output.read_text())
+        assert message["chat_id"] == int(owner)
+        assert "@example-contributor" in message["text"]
+        assert message["reply_markup"]["inline_keyboard"][0][1]["url"].endswith(
+            "/files"
+        )
+        assert github_output.read_text().startswith(
+            "receipt-key=papilio-relay-v1-pull_request-"
+        )
