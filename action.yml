@@ -1,0 +1,97 @@
+name: Papilio Relay
+description: Send GitHub release and pull request notifications to Telegram from CI.
+inputs:
+  bot-token:
+    description: Telegram bot token.
+    required: true
+  channel:
+    description: Telegram channel username or numeric chat ID for releases.
+    required: false
+  owner-chat-id:
+    description: Private chat ID for pull request notifications.
+    required: false
+  projects:
+    description: Optional JSON map of repository names to project settings.
+    required: false
+  release-tag:
+    description: Fetch this release after a CI release job succeeds. Leave blank for event payloads.
+    required: false
+  channel-emoji-id:
+    description: Optional custom emoji ID for the channel.
+    required: false
+  owner-emoji-id:
+    description: Optional custom emoji ID for the private chat.
+    required: false
+  owner-effect-id:
+    description: Optional effect ID for the private chat.
+    required: false
+  button-styles:
+    description: Enable colored buttons.
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.13'
+    - name: Install Papilio Relay
+      shell: bash
+      run: python -m pip install "$GITHUB_ACTION_PATH"
+    - name: Prepare notification
+      id: prepare
+      shell: bash
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ inputs.bot-token }}
+        TELEGRAM_CHANNEL: ${{ inputs.channel }}
+        TELEGRAM_OWNER_CHAT_ID: ${{ inputs.owner-chat-id }}
+        PAPILIO_PROJECTS: ${{ inputs.projects }}
+        RELEASE_TAG: ${{ inputs.release-tag }}
+        GITHUB_TOKEN: ${{ github.token }}
+        TELEGRAM_CHANNEL_CUSTOM_EMOJI_ID: ${{ inputs.channel-emoji-id }}
+        TELEGRAM_OWNER_CUSTOM_EMOJI_ID: ${{ inputs.owner-emoji-id }}
+        TELEGRAM_OWNER_MESSAGE_EFFECT_ID: ${{ inputs.owner-effect-id }}
+        TELEGRAM_BUTTON_STYLES: ${{ inputs.button-styles }}
+      run: |
+        work=$(mktemp -d "$RUNNER_TEMP/papilio-relay.XXXXXX")
+        message="$work/message.json"
+        papilio-relay prepare --release-tag "$RELEASE_TAG" --output "$message"
+        if [[ -f "$message" ]]; then
+          if [[ -z "$TELEGRAM_BOT_TOKEN" ]]; then
+            echo '::error::A Telegram bot token is required.'
+            exit 1
+          fi
+          echo "message=$message" >> "$GITHUB_OUTPUT"
+          if [[ -n "$RELEASE_TAG" ]]; then
+            mkdir -p "$HOME/.cache/papilio-relay"
+            touch "$HOME/.cache/papilio-relay/receipt"
+          fi
+        fi
+    - name: Check delivery receipt
+      id: receipt
+      if: inputs.release-tag != '' && steps.prepare.outputs.receipt-key != ''
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        key: ${{ steps.prepare.outputs.receipt-key }}
+        path: ~/.cache/papilio-relay/receipt
+        lookup-only: true
+    - name: Reserve this notification
+      if: inputs.release-tag != '' && steps.prepare.outputs.receipt-key != '' && steps.receipt.outputs.cache-hit != 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        key: ${{ steps.prepare.outputs.receipt-key }}
+        path: ~/.cache/papilio-relay/receipt
+    - name: Confirm delivery reservation
+      if: inputs.release-tag != '' && steps.prepare.outputs.receipt-key != '' && steps.receipt.outputs.cache-hit != 'true'
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        key: ${{ steps.prepare.outputs.receipt-key }}
+        path: ~/.cache/papilio-relay/receipt
+        lookup-only: true
+        fail-on-cache-miss: true
+    - name: Send the notification
+      if: steps.prepare.outputs.message != '' && steps.receipt.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        TELEGRAM_BOT_TOKEN: ${{ inputs.bot-token }}
+        MESSAGE_PATH: ${{ steps.prepare.outputs.message }}
+      run: papilio-relay send "$MESSAGE_PATH"
