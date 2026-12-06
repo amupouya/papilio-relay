@@ -15,7 +15,8 @@ dependencies = [
     "hishel[async,httpx2]>=1.4,<2",
     "pydantic>=2.11,<3",
     "pydantic-settings>=2.10,<3",
-    "pyTelegramBotAPI>=4.34,<5",
+    "pyromark>=0.10,<1",
+    "pyTelegramBotAPI>=4.38,<5",
     "requests>=2.32,<3",
     "telegramify-markdown>=1.4.4,<2",
 ]

@@ -26,3 +26,12 @@ def prepare(settings: Settings, args: Namespace) -> None:
 def send(settings: Settings, args: Namespace) -> None:
     message_id = deliver_notification(settings, args.message)
     print(f"Telegram message sent ({message_id})")
+
+
+def edit(settings: Settings, args: Namespace) -> None:
+    if args.message_id <= 0:
+        raise ValueError("A Telegram message ID must be positive")
+    message_id = deliver_notification(
+        settings, args.message, message_id=args.message_id
+    )
+    print(f"Telegram message edited ({message_id})")

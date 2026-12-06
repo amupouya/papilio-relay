@@ -18,3 +18,5 @@ class TelegramMessage:
     entities: list[MessageEntity]
     keyboard: InlineKeyboardMarkup
     effect_id: str | None = None
+    banner: str | None = None
+    rich_markdown: str | None = None

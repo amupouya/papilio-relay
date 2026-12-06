@@ -8,8 +8,12 @@ import pytest
 from requests import Response
 from requests.exceptions import ReadTimeout
 from telebot import apihelper
+from telebot.types import InlineKeyboardMarkup
 
 from src.cli.main import main
+from src.infra.telegram import write_message
+from src.models.telegram import TelegramTarget
+from src.services.telegram_payload import telegram_message
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -122,3 +126,79 @@ def test_read_timeout_fails_without_resending_or_exposing_the_token(
     assert "ReadTimeout" in message
     assert token not in message
     http.assert_called_once()
+
+
+def test_edit_uses_existing_message_id_and_preserves_formatting(
+    prepared_pull_request: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:test_token")
+    monkeypatch.setattr(
+        sys, "argv", ["papilio-relay", "edit", "81", str(prepared_pull_request)]
+    )
+    http = Mock(return_value=sent_message())
+    monkeypatch.setattr(apihelper, "CUSTOM_REQUEST_SENDER", http)
+
+    main()
+
+    assert capsys.readouterr().out == "Telegram message edited (81)\n"
+    http.assert_called_once()
+    assert http.call_args.args[1].endswith("/editMessageText")
+    payload = http.call_args.kwargs["params"]
+    prepared = json.loads(prepared_pull_request.read_text())
+    assert payload["message_id"] == 81
+    assert payload["text"] == prepared["text"]
+    assert json.loads(payload["entities"]) == prepared["entities"]
+    assert json.loads(payload["reply_markup"]) == prepared["reply_markup"]
+    assert "message_effect_id" not in payload
+
+
+@pytest.mark.parametrize(
+    ("body", "method"),
+    [
+        ("Short announcement.\n\n```bash\npip install package\n```", "sendPhoto"),
+        (
+            "Long announcement. " * 80 + "\n\n```bash\npip install package\n```",
+            "sendRichMessage",
+        ),
+    ],
+)
+def test_send_banner_keeps_code_blocks_and_falls_back_to_text_on_rejection(
+    cli_environment: None,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    body: str,
+    method: str,
+) -> None:
+    banner = "https://example.com/cover.png"
+    message = telegram_message(
+        TelegramTarget("@example_channel"),
+        body,
+        InlineKeyboardMarkup(),
+        banner=banner,
+    )
+    path = tmp_path / "message.json"
+    write_message(path, message)
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123456:test_token")
+    monkeypatch.setattr(sys, "argv", ["papilio-relay", "send", str(path)])
+    rejected = telegram_reply(
+        400, {"ok": False, "error_code": 400, "description": "Failed to get HTTP URL"}
+    )
+    http = Mock(side_effect=[rejected, sent_message()])
+    monkeypatch.setattr(apihelper, "CUSTOM_REQUEST_SENDER", http)
+
+    main()
+
+    with_banner, fallback = http.call_args_list
+    assert with_banner.args[1].endswith(f"/{method}")
+    params = with_banner.kwargs["params"]
+    if method == "sendPhoto":
+        assert params["photo"] == banner
+        assert json.loads(params["caption_entities"])[0]["type"] == "pre"
+    else:
+        rich = json.loads(params["rich_message"])
+        assert rich["media"][0]["media"]["media"] == banner
+        assert rich["markdown"].endswith(body)
+    assert fallback.args[1].endswith("/sendMessage")
+    assert fallback.kwargs["params"]["text"] == message.text

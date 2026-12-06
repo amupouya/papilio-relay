@@ -2,7 +2,7 @@
 
 Papilio Relay sends GitHub releases to a Telegram channel and newly opened pull requests to a maintainer’s private chat. Each notification runs as a GitHub Actions job and exits after delivery.
 
-Release announcements include the version, release notes, publisher, and buttons for the release, PyPI, and docs when configured. Contributor credits appear when they are part of the release notes. Pull request alerts include the author and links to review the PR or open its changed files.
+Release announcements show the version, publisher, and release notes, with buttons for GitHub, PyPI, and docs when configured. Notes that exceed Telegram's message limit continue on GitHub. Pull request alerts include the author and links to review the PR or open its changed files.
 
 ## Configure Telegram
 
@@ -13,9 +13,16 @@ Give the bot permission to post in the announcement channel. For private PR aler
 | Secret `TELEGRAM_BOT_TOKEN` | Bot token from BotFather. |
 | Variable `TELEGRAM_CHANNEL` | Channel username such as `@your_channel` or its numeric ID. Required for releases. |
 | Secret `TELEGRAM_OWNER_CHAT_ID` | Maintainer’s numeric chat ID. Leave it empty to skip PR alerts. |
-| Variable `PAPILIO_PROJECTS` | Optional JSON map keyed by `owner/repo`. Each entry accepts `name`, `package` and `docs`. When set, the map limits which repositories the relay accepts. |
+| Variable `PAPILIO_PROJECTS` | Optional JSON map keyed by `owner/repo`. Each entry accepts `name`, `package`, `docs`, and `banner`. When set, the map limits which repositories the relay accepts. |
 
-For example, `PAPILIO_PROJECTS` can contain `{"example/papilio-tasks":{"name":"Papilio Tasks","package":"papilio-tasks"}}`.
+Each repository can supply its own cover URL in `PAPILIO_PROJECTS`.
+
+```json
+{
+  "example/library": {"name": "Library", "banner": "https://example.com/library.png"},
+  "example/worker": {"name": "Worker", "banner": "https://example.com/worker.png"}
+}
+```
 
 ## Announce releases from CI
 
@@ -65,6 +72,8 @@ jobs:
 
 Standard emoji and colored buttons are enabled by default. Use `button-styles: 'false'` for standard buttons. Set `channel-emoji-id` or `owner-emoji-id` for eligible custom emoji and `owner-effect-id` for a private-chat message effect. The bot retries once with standard emoji when Telegram rejects the optional formatting with a bad-request response. [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage)
 
+Set `banner` to the project's public image URL. A release asset named `banner.png`, `banner.jpg`, `banner.jpeg`, or `banner.webp` overrides the project's default for that release. Use the same image proportions across projects to keep the channel consistent. The relay uses a photo caption for short notes and a rich message with the banner above the notes for longer releases. If Telegram rejects the banner, the relay retries with a standard text announcement. [Telegram Rich Messages](https://core.telegram.org/bots/api#rich-message-formatting-options)
+
 ### Reruns
 
 For the tag workflow, the action reserves an empty GitHub Actions cache marker before sending. Reruns skip delivery while that marker remains available. GitHub can evict the marker. Check Telegram before rerunning a job whose send timed out. If you confirm delivery failed, delete the matching `papilio-relay-v1-release-…` entry in **Actions → Caches** before rerunning. Rerunning a PR or manual release workflow can send another notification. [GitHub cache scope and retention](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
@@ -81,6 +90,8 @@ python -m venv .venv
 ```
 
 The preview prints `🦋 Papilio Tasks v4.2.0`, the release notes, and the publisher. Use `--output message.json` to write the prepared message with its buttons. The CLI loads environment variables by default and reads a dotenv file when you set `--env-file`.
+
+To update an announcement in place, prepare its release again and pass its Telegram message ID and prepared file to `papilio-relay --env-file .env edit 123 message.json`. The send step logs the ID after delivery.
 
 ## Checks
 

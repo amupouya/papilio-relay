@@ -1,7 +1,7 @@
 from argparse import ArgumentParser
 from pathlib import Path
 
-from src.cli.commands import prepare, send
+from src.cli.commands import edit, prepare, send
 
 
 def build_parser() -> ArgumentParser:
@@ -23,4 +23,11 @@ def build_parser() -> ArgumentParser:
     send_parser = commands.add_parser("send", help="Send a prepared notification")
     send_parser.add_argument("message", type=Path)
     send_parser.set_defaults(run=send)
+
+    edit_parser = commands.add_parser(
+        "edit", help="Update an existing Telegram message"
+    )
+    edit_parser.add_argument("message_id", type=int)
+    edit_parser.add_argument("message", type=Path)
+    edit_parser.set_defaults(run=edit)
     return parser

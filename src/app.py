@@ -5,7 +5,7 @@ from telebot import TeleBot
 from src.infra.github import event_from_file, release_by_tag
 from src.infra.telegram import read_message
 from src.models.notification import Notification
-from src.services.delivery import send_notification
+from src.services.delivery import edit_notification, send_notification
 from src.services.notifications import build_notification
 from src.settings.config import Settings
 
@@ -30,9 +30,13 @@ def prepare_notification(
     return build_notification(settings, event)
 
 
-def deliver_notification(settings: Settings, path: Path) -> int:
+def deliver_notification(
+    settings: Settings, path: Path, *, message_id: int | None = None
+) -> int:
     if settings.bot_token is None:
-        raise ValueError("TELEGRAM_BOT_TOKEN is required to send a message")
+        raise ValueError("TELEGRAM_BOT_TOKEN is required for delivery")
     message = read_message(path)
     bot = TeleBot(settings.bot_token.get_secret_value(), threaded=False)
-    return send_notification(bot, message)
+    if message_id is None:
+        return send_notification(bot, message)
+    return edit_notification(bot, message, message_id)

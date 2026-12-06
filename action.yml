@@ -11,7 +11,7 @@ inputs:
     description: Private chat ID for pull request notifications.
     required: false
   projects:
-    description: Optional JSON map of repository names to project settings.
+    description: Optional JSON map of repository names to project settings, including banner URLs.
     required: false
   release-tag:
     description: Fetch this release after a CI release job succeeds. Leave blank for event payloads.
