@@ -164,10 +164,28 @@ def test_opened_pull_request_is_only_prepared_for_the_owner(
     else:
         message = json.loads(output.read_text())
         assert message["chat_id"] == int(owner)
-        assert "@example-contributor" in message["text"]
-        assert message["reply_markup"]["inline_keyboard"][0][1]["url"].endswith(
-            "/files"
+        assert "📦 Example/papilio-tasks" in message["text"]
+        assert "👤 Opened by @example-contributor · owner" in message["text"]
+        assert "🌿 Example:docs/latency → main" in message["text"]
+        assert "📊 Files 1 · Commits 1 · +1 / −1" in message["text"]
+        assert "🕒 15 May 2019 · 15:20 UTC" in message["text"]
+        assert "👀 Requested review · @octocat" in message["text"]
+        assert "👥 Assigned to · @Example" in message["text"]
+        text = message["text"].encode("utf-16-le")
+        (quote,) = (
+            text[
+                2 * entity["offset"] : 2 * (entity["offset"] + entity["length"])
+            ].decode("utf-16-le")
+            for entity in message["entities"]
+            if entity["type"] == "blockquote"
         )
+        assert (
+            quote == "This is a pretty simple change that we need to pull into master."
+        )
+        review, files, commits = message["reply_markup"]["inline_keyboard"][0]
+        assert review["text"] == "Review PR"
+        assert files["url"].endswith("/files")
+        assert commits["url"].endswith("/commits")
         assert github_output.read_text().startswith(
             "receipt-key=papilio-relay-v1-pull_request-"
         )

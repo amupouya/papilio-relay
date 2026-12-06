@@ -30,15 +30,22 @@ def telegram_message(
         for entity in entities
         if (native := MessageEntity.de_json(entity.to_dict())) is not None
     ]
+    return formatted_message(target, text, native_entities, keyboard)
+
+
+def formatted_message(
+    target: TelegramTarget,
+    text: str,
+    entities: list[MessageEntity],
+    keyboard: InlineKeyboardMarkup,
+) -> TelegramMessage:
     if target.emoji_id:
         icon_length = utf16_len(text[0])
         icon = MessageEntity(
             "custom_emoji", 0, icon_length, custom_emoji_id=target.emoji_id
         )
-        native_entities.insert(0, icon)
-    return TelegramMessage(
-        target.chat_id, text, native_entities, keyboard, target.effect_id
-    )
+        entities = [icon, *entities]
+    return TelegramMessage(target.chat_id, text, entities, keyboard, target.effect_id)
 
 
 def standard_message(message: TelegramMessage) -> TelegramMessage:
