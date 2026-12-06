@@ -36,9 +36,14 @@ def test_release_writes_prepared_message_and_receipt(
     assert "@example-contributor" in preview["text"]
     assert {entity["type"] for entity in preview["entities"]} >= {"bold"}
     buttons = preview["reply_markup"]["inline_keyboard"]
-    assert buttons[0][0]["url"].endswith("/releases/tag/v4.2.0")
-    assert buttons[0][0]["style"] == "primary"
-    assert buttons[1][0]["url"] == "https://pypi.org/project/papilio-tasks/"
+    pypi, github = buttons[0]
+    assert pypi["text"] == "🐍 PyPI"
+    assert pypi["url"] == "https://pypi.org/project/papilio-tasks/"
+    assert pypi["style"] == "primary"
+    assert github["text"] == "🐙 GitHub"
+    assert github["url"].endswith("/releases/tag/v4.2.0")
+    assert github["style"] == "success"
+    assert all("icon_custom_emoji_id" not in button for button in buttons[0])
     event = json.loads(_RELEASE.read_text())
     repo_id, release_id = event["repository"]["id"], event["release"]["id"]
     assert (

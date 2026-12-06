@@ -50,24 +50,23 @@ def _buttons(
     primary = "primary" if target.colored_buttons else None
     success = "success" if target.colored_buttons else None
     keyboard = InlineKeyboardMarkup()
-    keyboard.row(
+    buttons = []
+    if project.package:
+        package = quote(project.package, safe="")
+        buttons.append(
+            InlineKeyboardButton(
+                "🐍 PyPI", url=f"https://pypi.org/project/{package}/", style=primary
+            )
+        )
+    buttons.append(
         InlineKeyboardButton(
-            "Release notes",
+            "🐙 GitHub",
             url=url,
-            style=primary,
+            style=success,
             icon_custom_emoji_id=target.emoji_id,
         )
     )
-    resources = []
-    if project.package:
-        package = quote(project.package, safe="")
-        resources.append(
-            InlineKeyboardButton(
-                "PyPI", url=f"https://pypi.org/project/{package}/", style=success
-            )
-        )
+    keyboard.row(*buttons)
     if project.docs:
-        resources.append(InlineKeyboardButton("Docs", url=project.docs))
-    if resources:
-        keyboard.row(*resources)
+        keyboard.row(InlineKeyboardButton("📚 Docs", url=project.docs))
     return keyboard

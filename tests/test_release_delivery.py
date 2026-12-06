@@ -95,7 +95,7 @@ def test_send_falls_back_when_telegram_rejects_premium_formatting(
         "custom_emoji_id": "123",
     }
     assert "message_effect_id" not in plain
-    assert plain["text"].startswith("🔀")
+    assert plain["text"].startswith("🔗")
     assert all(
         entity["type"] != "custom_emoji" for entity in json.loads(plain["entities"])
     )

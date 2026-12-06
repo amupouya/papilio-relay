@@ -40,5 +40,5 @@ def _pull_request_text(project: str, event: WebhookPullRequestOpened) -> str:
     head = escape_markdown(pr.head.ref)
     base = escape_markdown(pr.base.ref)
     return (
-        f"🔀 **{heading}**\n\n{title}\n\n👤 Opened by @{author}\n\n🌿 {head} → {base}"
+        f"🔗 **{heading}**\n\n{title}\n\n👤 Opened by @{author}\n\n🌿 {head} → {base}"
     )
